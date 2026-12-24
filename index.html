@@ -590,76 +590,18 @@ function getAvgCycle(){
   return Math.round(valSum/weightSum);
 }
 
-// 体温データから低温→高温の切り替わり日（排卵翌日）を検出
-// 返り値: { ovDate: Date|null, daysFromPeriod: number|null, source: 'temp'|'cycle' }
-function detectOvulationFromTemp(periodStart, nextPeriodStart){
-  if(!allTemps.length) return null;
-  const ps=new Date(periodStart);ps.setHours(0,0,0,0);
-  const ne=nextPeriodStart?new Date(nextPeriodStart):null;
-  if(ne) ne.setHours(0,0,0,0);
-
-  // このサイクル内の体温データを抽出（古い順）
-  const cycleTemps=allTemps
-    .filter(t=>{
-      const d=new Date(t.date);d.setHours(0,0,0,0);
-      if(d<ps) return false;
-      if(ne&&d>=ne) return false;
-      return true;
-    })
-    .sort((a,b)=>new Date(a.date)-new Date(b.date));
-
-  if(cycleTemps.length<6) return null;
-
-  // 平均体温を計算して低温・高温を分類
-  const avg=cycleTemps.reduce((s,t)=>s+t.temperature,0)/cycleTemps.length;
-  // 3日連続して平均+0.2以上が続いたら高温期に入ったと判定
-  for(let i=2;i<cycleTemps.length;i++){
-    const t0=cycleTemps[i-2],t1=cycleTemps[i-1],t2=cycleTemps[i];
-    if(t0.temperature>=avg+0.1 && t1.temperature>=avg+0.1 && t2.temperature>=avg+0.1){
-      // 切り替わり日 = t0の前日 = 排卵日
-      const shiftDate=new Date(t0.date);shiftDate.setHours(0,0,0,0);
-      shiftDate.setDate(shiftDate.getDate()-1);
-      const daysFromPs=Math.round((shiftDate-ps)/86400000);
-      if(daysFromPs>=5&&daysFromPs<=30) return {ovDate:shiftDate, daysFromPeriod:daysFromPs};
-    }
-  }
-  return null;
-}
-
-// 過去サイクルの体温実績から「生理開始→排卵までの日数」平均を計算
-function getAvgOvDayFromTemp(){
-  if(!allPeriods.length||!allTemps.length) return null;
-  const results=[];
-  const sorted=[...allPeriods].sort((a,b)=>new Date(a.start_date)-new Date(b.start_date));
-  for(let i=0;i<sorted.length-1;i++){
-    const r=detectOvulationFromTemp(sorted[i].start_date, sorted[i+1].start_date);
-    if(r) results.push(r.daysFromPeriod);
-  }
-  // 直近サイクルも確認
-  if(sorted.length>=1){
-    const r=detectOvulationFromTemp(sorted[sorted.length-1].start_date, null);
-    if(r) results.push(r.daysFromPeriod);
-  }
-  if(results.length < 2) return null; // 2サイクル分の体温実績が揃うまで周期計算にフォールバック
-  // 直近3件の平均
-  const recent=results.slice(-3);
-  return Math.round(recent.reduce((s,v)=>s+v,0)/recent.length);
-}
-
-// 排卵日取得：体温実績があればそれ優先、なければ周期計算
+// 排卵予測日：生理周期だけで計算（次回生理予測日の14日前）。体温の記録は使わない
 function getOvDate(ps){
-  const avgOvDay=getAvgOvDayFromTemp();
   const d=new Date(ps);
-  if(avgOvDay){
-    d.setDate(d.getDate()+avgOvDay);
-  } else {
-    d.setDate(d.getDate()+getAvgCycle()-14);
-  }
+  d.setDate(d.getDate()+getAvgCycle()-14);
   return d;
 }
 
-// 予測に体温が使われているか
-function isUsingTempForOv(){ return getAvgOvDayFromTemp()!==null; }
+// 日付どうしの差を日数で返す（時刻は無視）
+function daysBetween(from,to){
+  const a=new Date(from),b=new Date(to);a.setHours(0,0,0,0);b.setHours(0,0,0,0);
+  return Math.round((b-a)/86400000);
+}
 
 function getLatestPS(){ return allPeriods.length?new Date(allPeriods[0].start_date):null; }
 function isPeriodActive(){
@@ -674,15 +616,15 @@ function updateHome(){
   document.getElementById('today-label').textContent=`today  ${today.getMonth()+1}.${today.getDate()}  ${days[today.getDay()]}`;
   const lps=getLatestPS(); const cycle=getAvgCycle();
   if(lps){
-    const cd=Math.floor((today-lps)/86400000)+1;
-    const ov=getOvDate(lps); const dov=Math.floor((ov-today)/86400000);
+    const cd=daysBetween(lps,today)+1;
+    const ov=getOvDate(lps); const dov=daysBetween(today,ov);
     const ts=new Date(ov);ts.setDate(ts.getDate()-3);
     const te=new Date(ov);te.setDate(te.getDate()+1);
     let heroMain='', heroSub='';
     if(cd<=5){ heroMain='生理中'; heroSub=`${cd}日目 — ゆっくり休んで`; }
     else if(dov>3){ heroMain=`排卵まで あと ${dov} 日`; heroSub=`タイミング推奨 ${ts.getMonth()+1}/${ts.getDate()} 〜 ${te.getMonth()+1}/${te.getDate()}`; }
-    else if(dov>=-1&&dov<=3){ heroMain=dov===0?'今日が排卵予測日':`排卵予測日まで あと ${dov} 日`; heroSub='タイミング推奨期間中'; }
-    else{ const hd=cd-Math.floor(cycle-14); heroMain=`高温期 ${hd} 日目`; heroSub=`検査薬推奨日まで あと ${Math.max(0,14-hd)} 日`; }
+    else if(dov>=-1&&dov<=3){ heroMain=dov===0?'今日が排卵予測日':dov<0?'排卵予測日の翌日':`排卵予測日まで あと ${dov} 日`; heroSub='タイミング推奨期間中'; }
+    else{ const hd=-dov; heroMain=`高温期 ${hd} 日目`; heroSub=`検査薬推奨日まで あと ${Math.max(0,14-hd)} 日`; }
     document.getElementById('today-main').textContent=heroMain;
     document.getElementById('today-sub').textContent=heroSub;
     let phase='';
@@ -693,17 +635,16 @@ function updateHome(){
     document.getElementById('header-cycle').textContent=`周期 ${cd} 日目 / ${cycle} 日周期`;
     document.getElementById('header-phase').textContent=phase;
     document.getElementById('rc-ov-date').textContent=`${ov.getMonth()+1} / ${ov.getDate()}`;
-    const ovSource=isUsingTempForOv()?'体温実績から':'周期計算から';
-    document.getElementById('rc-ov-sub').textContent=(dov>0?`あと ${dov} 日`:dov===0?'今日':'過ぎました')+` · ${ovSource}`;
+    document.getElementById('rc-ov-sub').textContent=(dov>0?`あと ${dov} 日`:dov===0?'今日':'過ぎました')+' · 周期計算から';
     document.getElementById('rc-tim-date').textContent=`${ts.getMonth()+1}/${ts.getDate()}〜${te.getMonth()+1}/${te.getDate()}`;
     document.getElementById('rc-tim-sub').textContent='排卵前後 4 日間';
     const td=new Date(ov);td.setDate(td.getDate()+14);
     document.getElementById('rc-test-date').textContent=`${td.getMonth()+1} / ${td.getDate()}`;
-    const dt=Math.floor((td-today)/86400000);
+    const dt=daysBetween(today,td);
     document.getElementById('rc-test-sub').textContent=dt>0?`あと ${dt} 日`:dt===0?'今日':'過ぎました';
     const np=new Date(lps);np.setDate(np.getDate()+cycle);
     document.getElementById('rc-next-date').textContent=`${np.getMonth()+1} / ${np.getDate()}`;
-    const dn=Math.floor((np-today)/86400000);
+    const dn=daysBetween(today,np);
     document.getElementById('rc-next-sub').textContent=dn>0?`あと ${dn} 日`:'予定日前後';
   } else {
     document.getElementById('today-main').textContent='ようこそ';
@@ -775,7 +716,7 @@ function renderCalendar(){
     const ps=new Date(p.start_date);ps.setHours(0,0,0,0);
     let ovd;
     if(i===sortedPeriods.length-1){
-      // 最新サイクル：getOvDate でホームと同じ予測値を使う（体温/周期を統合）
+      // 最新サイクル：getOvDate でホームと同じ予測値を使う（周期計算）
       ovd=getOvDate(ps);
     } else {
       // 過去サイクル：実際の次の生理までの間隔で正確に計算
