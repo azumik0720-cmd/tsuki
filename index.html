@@ -566,10 +566,10 @@ async function showApp(){
 }
 
 async function loadAllData(){ await Promise.all([loadTemps(),loadPeriods(),loadTimings(),loadMemos()]); updateHome();renderCalendar();renderGraph(); }
-async function loadTemps(){ const{data}=await db.from('temperatures').select('*').eq('user_id',currentUser.id).order('date',{ascending:false}).limit(60); allTemps=data||[]; }
-async function loadPeriods(){ const{data}=await db.from('periods').select('*').eq('user_id',currentUser.id).order('start_date',{ascending:false}).limit(60); allPeriods=data||[]; }
-async function loadTimings(){ const{data}=await db.from('timings').select('*').eq('user_id',currentUser.id).order('date',{ascending:false}).limit(60); allTimings=data||[]; }
-async function loadMemos(){ const{data}=await db.from('memos').select('*').eq('user_id',currentUser.id).order('date',{ascending:false}).limit(60); allMemos=data||[]; }
+async function loadTemps(){ const{data}=await db.from('temperatures').select('*').eq('user_id',currentUser.id).order('date',{ascending:false}).limit(1000); allTemps=data||[]; }
+async function loadPeriods(){ const{data}=await db.from('periods').select('*').eq('user_id',currentUser.id).order('start_date',{ascending:false}).limit(1000); allPeriods=data||[]; }
+async function loadTimings(){ const{data}=await db.from('timings').select('*').eq('user_id',currentUser.id).order('date',{ascending:false}).limit(1000); allTimings=data||[]; }
+async function loadMemos(){ const{data}=await db.from('memos').select('*').eq('user_id',currentUser.id).order('date',{ascending:false}).limit(1000); allMemos=data||[]; }
 
 function getAvgCycle(){
   if(allPeriods.length<2) return 28;
@@ -637,7 +637,7 @@ function updateHome(){
     document.getElementById('rc-ov-date').textContent=`${ov.getMonth()+1} / ${ov.getDate()}`;
     document.getElementById('rc-ov-sub').textContent=(dov>0?`あと ${dov} 日`:dov===0?'今日':'過ぎました')+' · 周期計算から';
     document.getElementById('rc-tim-date').textContent=`${ts.getMonth()+1}/${ts.getDate()}〜${te.getMonth()+1}/${te.getDate()}`;
-    document.getElementById('rc-tim-sub').textContent='排卵前後 4 日間';
+    document.getElementById('rc-tim-sub').textContent='排卵 3 日前〜翌日の 5 日間';
     const td=new Date(ov);td.setDate(td.getDate()+14);
     document.getElementById('rc-test-date').textContent=`${td.getMonth()+1} / ${td.getDate()}`;
     const dt=daysBetween(today,td);
@@ -645,7 +645,7 @@ function updateHome(){
     const np=new Date(lps);np.setDate(np.getDate()+cycle);
     document.getElementById('rc-next-date').textContent=`${np.getMonth()+1} / ${np.getDate()}`;
     const dn=daysBetween(today,np);
-    document.getElementById('rc-next-sub').textContent=dn>0?`あと ${dn} 日`:'予定日前後';
+    document.getElementById('rc-next-sub').textContent=dn>0?`あと ${dn} 日`:dn===0?'今日が予定日':`予定日から ${-dn} 日すぎています`;
   } else {
     document.getElementById('today-main').textContent='ようこそ';
     document.getElementById('today-sub').textContent='生理開始日を記録すると予測が始まります';
@@ -667,7 +667,7 @@ function renderCalendar(){
   const pdays=new Set();
   allPeriods.forEach(p=>{
     const s=new Date(p.start_date);s.setHours(0,0,0,0);
-    const e=p.end_date?new Date(p.end_date):new Date(s.getTime()+5*86400000);e.setHours(0,0,0,0);
+    const e=p.end_date?new Date(p.end_date):new Date(s.getTime()+4*86400000);e.setHours(0,0,0,0);
     let c=new Date(s);while(c<=e){pdays.add(fmtDate(c));c.setDate(c.getDate()+1);}
   });
   const tdays=new Set(allTimings.map(t=>t.date));
@@ -742,7 +742,7 @@ function renderCalendar(){
     // フェーズバー（生理記録があれば表示）
     if(lps){
       const barWrap=document.createElement('div');barWrap.className='phase-bar-wrap';
-      const periodLen=5,follicleLen=Math.max(1,cycle-19),ovLen=4,lutealLen=10;
+      const periodLen=5,ovLen=5,lutealLen=12,follicleLen=Math.max(1,cycle-periodLen-ovLen-lutealLen); // ホームのタイミング推奨（排卵3日前〜翌日）と同じ期間
       const barHTML=`
         <div class="phase-bar">
           <div class="phase-seg" style="flex:${periodLen};background:var(--pink);">
@@ -863,7 +863,7 @@ function renderGraph(){
   }
   const labels=sorted.map(t=>t.date.slice(5).replace('-','/'));
   const values=sorted.map(t=>t.temperature);
-  const colors=values.map(v=>v>=36.7?'rgba(228,137,121,.9)':'rgba(161,193,222,.9)');
+  const colors=values.map(v=>v>=values.reduce((a,b)=>a+b,0)/values.length?'rgba(228,137,121,.9)':'rgba(161,193,222,.9)');
   if(chartInstance) chartInstance.destroy();
   if(values.length){
     const ctx=document.getElementById('tempChart').getContext('2d');
@@ -933,7 +933,7 @@ function calcSimulation(){
     {date:add(lmp,196),label:'妊娠 28 週〜（後期）',desc:'バースプランの検討を始める頃',c:'pink',last:false},
     {date:add(due,-42),label:'産休開始（予定）',desc:'出産予定日の 6 週間前から産前休業が取得可能',c:'green',last:false},
     {date:due,label:'出産予定日',desc:'妊娠 40 週 0 日',c:'pink',last:false},
-    {date:add(due,42),label:'産後休業終了',desc:'産後 8 週間は就業不可。育休へ移行',c:'tan',last:false},
+    {date:add(due,56),label:'産後休業終了',desc:'産後 8 週間は就業不可（6 週間経過後は本人の希望と医師の許可で可）。育休へ移行',c:'tan',last:false},
     {date:add(due,365),label:'育休〜 1 歳（目安）',desc:'延長申請で最長 2 歳まで',c:'tan',last:true},
   ];
   document.getElementById('sim-timeline').innerHTML=events.map(ev=>`<div class="tl-item"><div class="tl-spine"><div class="tl-dot ${ev.c}"></div>${!ev.last?'<div class="tl-line"></div>':''}</div><div class="tl-body"><div class="tl-date">${fmt(ev.date)}</div><div class="tl-label">${ev.label}</div><div class="tl-desc">${ev.desc}</div></div></div>`).join('');
@@ -1016,16 +1016,23 @@ function openModal(type,ds){
     body.innerHTML=`<div class="form-group"><label class="form-label">basal temperature ℃</label><input class="form-input" type="number" id="input-temp" step="0.01" min="35" max="38.5" placeholder="36.50" value="${ex?ex.temperature:''}"></div><button class="save-btn" onclick="saveTemp()">保存する</button>`;
   }else if(type==='period'){
     title.textContent='生理を記録';
-    const active=isPeriodActive();
-    body.innerHTML=`<div class="form-group"><label class="form-label">${active?'end date':'start date'}</label><input class="form-input" type="date" id="input-period-start" value="${modalDate}"></div>${active?'':'<div class="form-group"><label class="form-label">end date（任意）</label><input class="form-input" type="date" id="input-period-end"></div>'}<div class="form-group"><label class="form-label">flow</label><div class="toggle-group" id="flow-group">${['少ない','普通','多い'].map(f=>`<button class="toggle-btn" onclick="selectToggle('flow-group',this)">${f}</button>`).join('')}</div></div><button class="save-btn" onclick="savePeriod(${active})">保存する</button>`;
+    const ex=allPeriods.find(p=>p.start_date===modalDate);
+    const ending=!ex&&isPeriodActive()&&modalDate>=allPeriods[0].start_date;
+    const flow=ex?ex.flow:ending?allPeriods[0].flow:null;
+    body.innerHTML=(ending
+      ?`<div class="form-group"><label class="form-label">end date</label><input class="form-input" type="date" id="input-period-end" value="${modalDate}"></div>`
+      :`<div class="form-group"><label class="form-label">start date</label><input class="form-input" type="date" id="input-period-start" value="${modalDate}"></div><div class="form-group"><label class="form-label">end date（任意）</label><input class="form-input" type="date" id="input-period-end" value="${ex&&ex.end_date?ex.end_date:''}"></div>`)
+      +`<div class="form-group"><label class="form-label">flow</label><div class="toggle-group" id="flow-group">${['少ない','普通','多い'].map(f=>`<button class="toggle-btn${f===flow?' active':''}" onclick="selectToggle('flow-group',this)">${f}</button>`).join('')}</div></div><button class="save-btn" onclick="savePeriod('${ex?ex.id:ending?allPeriods[0].id:''}')">保存する</button>`;
   }else if(type==='timing'){
     title.textContent='タイミング記録';
-    body.innerHTML=`<div class="form-group"><label class="form-label">date</label><input class="form-input" type="date" id="input-timing-date" value="${modalDate}"></div><div class="form-group"><label class="form-label">note（任意）</label><input class="form-input" type="text" id="input-timing-memo" placeholder="気持ち・体調など"></div><button class="save-btn" onclick="saveTiming()">記録する</button>`;
+    const ex=allTimings.find(t=>t.date===modalDate);
+    body.innerHTML=`<div class="form-group"><label class="form-label">date</label><input class="form-input" type="date" id="input-timing-date" value="${modalDate}"></div><div class="form-group"><label class="form-label">note（任意）</label><input class="form-input" type="text" id="input-timing-memo" placeholder="気持ち・体調など"></div><button class="save-btn" onclick="saveTiming('${ex?ex.id:''}')">記録する</button>`;
   }else if(type==='memo'){
     title.textContent='メモ';
     const ex=allMemos.find(m=>m.date===modalDate);
     body.innerHTML=`<div class="form-group"><label class="form-label">note</label><input class="form-input" type="text" id="input-memo" placeholder="体調・気分・おりもの等" value="${ex?ex.content:''}"></div><div class="form-group"><label class="form-label">symptoms</label><div class="toggle-group" id="sym-group">${['胸の張り','腹痛','頭痛','むくみ','眠気','イライラ','肌荒れ'].map(s=>`<button class="toggle-btn" onclick="selectToggle('sym-group',this,'multi')">${s}</button>`).join('')}</div></div><button class="save-btn" onclick="saveMemo()">保存する</button>`;
   }
+  if(type==='timing'){const t=allTimings.find(t=>t.date===modalDate);if(t&&t.memo) document.getElementById('input-timing-memo').value=t.memo;}
   document.getElementById('modal-overlay').classList.add('open');
 }
 function openLegendModal(){ document.getElementById('legend-overlay').classList.add('open'); }
@@ -1044,24 +1051,48 @@ function selectToggle(gid,btn,mode){
   else{g.querySelectorAll('.toggle-btn').forEach(b=>b.classList.remove('active'));btn.classList.add('active');}
 }
 
+// 保存に失敗したら知らせる（入力画面は開いたまま）
+function saveFailed(res){
+  if(!res||!res.error) return false;
+  alert('保存できませんでした。通信状況を確認して、もう一度お試しください');
+  return true;
+}
+
 async function saveTemp(){
   const val=parseFloat(document.getElementById('input-temp').value);
   if(isNaN(val)||val<35||val>39){alert('正しい体温を入力してください');return;}
   const ex=allTemps.find(t=>t.date===modalDate);
-  if(ex) await db.from('temperatures').update({temperature:val}).eq('id',ex.id);
-  else await db.from('temperatures').insert({user_id:currentUser.id,date:modalDate,temperature:val});
+  let res;
+  if(ex) res=await db.from('temperatures').update({temperature:val}).eq('id',ex.id);
+  else res=await db.from('temperatures').insert({user_id:currentUser.id,date:modalDate,temperature:val});
+  if(saveFailed(res)) return;
   closeModal();await loadAllData();
 }
-async function savePeriod(isEnding){
-  const sv=document.getElementById('input-period-start').value;
-  if(isEnding) await db.from('periods').update({end_date:sv}).eq('id',allPeriods[0].id);
-  else{const ee=document.getElementById('input-period-end'); await db.from('periods').insert({user_id:currentUser.id,start_date:sv,end_date:ee?ee.value||null:null});}
+async function savePeriod(id){
+  const cur=allPeriods.find(p=>String(p.id)===String(id));
+  const se=document.getElementById('input-period-start');
+  const start=se?se.value:cur.start_date;
+  const end=document.getElementById('input-period-end').value||null;
+  const fb=document.querySelector('#flow-group .toggle-btn.active');
+  if(!start){alert('開始日を入力してください');return;}
+  if(end&&end<start){alert('終了日が開始日より前になっています');return;}
+  if(allPeriods.some(p=>p.start_date===start&&p!==cur)){alert('その日はすでに生理開始日として記録されています');return;}
+  const row={start_date:start,end_date:end,flow:fb?fb.textContent:null};
+  const res=cur?await db.from('periods').update(row).eq('id',cur.id):await db.from('periods').insert({user_id:currentUser.id,...row});
+  if(saveFailed(res)) return;
   closeModal();await loadAllData();
 }
-async function saveTiming(){
+async function saveTiming(id){
+  const cur=allTimings.find(t=>String(t.id)===String(id));
   const dv=document.getElementById('input-timing-date').value;
-  const memo=document.getElementById('input-timing-memo').value;
-  if(!allTimings.find(t=>t.date===dv)) await db.from('timings').insert({user_id:currentUser.id,date:dv,memo:memo||null});
+  if(!dv){alert('日付を入力してください');return;}
+  const memo=document.getElementById('input-timing-memo').value||null;
+  const target=cur||allTimings.find(t=>t.date===dv);
+  if(cur&&dv!==cur.date&&allTimings.some(t=>t.date===dv)){alert('その日はすでに記録があります');return;}
+  let res;
+  if(target) res=await db.from('timings').update({date:dv,memo:memo||(cur?null:target.memo)}).eq('id',target.id);
+  else res=await db.from('timings').insert({user_id:currentUser.id,date:dv,memo});
+  if(saveFailed(res)) return;
   closeModal();await loadAllData();
 }
 async function saveMemo(){
@@ -1069,8 +1100,10 @@ async function saveMemo(){
   const syms=[...document.querySelectorAll('#sym-group .toggle-btn.active')].map(b=>b.textContent);
   const full=[content,...syms].filter(Boolean).join('・');
   const ex=allMemos.find(m=>m.date===modalDate);
-  if(ex) await db.from('memos').update({content:full}).eq('id',ex.id);
-  else await db.from('memos').insert({user_id:currentUser.id,date:modalDate,content:full});
+  let res;
+  if(ex) res=await db.from('memos').update({content:full}).eq('id',ex.id);
+  else res=await db.from('memos').insert({user_id:currentUser.id,date:modalDate,content:full});
+  if(saveFailed(res)) return;
   closeModal();await loadAllData();
 }
 
